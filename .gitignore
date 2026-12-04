@@ -9,3 +9,8 @@ wheels/
 # Virtual environments
 .venv
 .env
+
+# Test and editor temporary files
+.pytest_cache/
+*.swp
+*.swo
