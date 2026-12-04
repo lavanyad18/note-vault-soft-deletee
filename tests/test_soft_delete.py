@@ -1,4 +1,4 @@
-
+from sqlalchemy import text
 def create_note(client, headers, title="Test Note"):
     response = client.post(
         "/notes",
@@ -124,7 +124,7 @@ def test_permanent_delete_active_note_returns_409(client, create_user):
     assert get_response.status_code == 200
 
 
-def test_permanent_delete_trashed_note(client, create_user):
+def test_permanent_delete_trashed_note(client, create_user, test_engine):
     user = create_user()
     headers = user["headers"]
 
@@ -140,6 +140,15 @@ def test_permanent_delete_trashed_note(client, create_user):
 
     trash_response = client.get("/notes/trash", headers=headers)
     assert all(item["id"] != note["id"] for item in trash_response.json())
+
+        # Confirm that the note has also been removed from the database.
+    with test_engine.connect() as connection:
+        result = connection.execute(
+            text("SELECT id FROM notes WHERE id = :note_id"),
+            {"note_id": note["id"]},
+        ).first()
+
+    assert result is None
 
 
 def test_user_cannot_access_another_users_trashed_note(client, create_user):

@@ -1,43 +1,35 @@
-# NoteVault – Soft Delete for Notes
+# README – Soft Delete for Notes
 
 ## 1. Overview
 
-This project implements a Soft Delete feature for the NoteVault application using FastAPI, SQLAlchemy, Alembic, MySQL and JWT authentication.
+This assignment implements a Soft Delete feature in the NoteVault API using FastAPI, SQLAlchemy, Alembic and MySQL.
 
-When a user deletes a note, it is moved to Trash instead of being permanently removed from the database.
+Instead of permanently deleting a note immediately, the application moves it to Trash. The `deleted_at` column stores the deletion timestamp.
 
-A new `deleted_at` column is added to the notes table:
+- `deleted_at = NULL`: The note is active.
+- `deleted_at` contains a timestamp: The note is in Trash.
 
-- `NULL` means the note is active.
-- A timestamp means the note is in Trash.
+## 2. Design Decisions
 
-Users can view, restore and permanently delete their trashed notes.
+- Added a nullable `deleted_at` column with no default value, so existing notes remain active.
+- Added an index on `deleted_at` to support filtering.
+- Used UTC time when moving notes to Trash.
+- Kept the soft-delete, restore and permanent-delete logic in `note_service.py`.
+- Used a separate lookup function for restore and permanent deletion because normal note lookups must exclude deleted notes.
+- Added `NoteTrashRead` to include `deleted_at` in Trash responses.
+- Kept ownership checks in database queries so users can access only their own notes.
 
-## 2. Technologies Used
+## 3. Relationship Leak Considerations
 
-- Python
-- FastAPI
-- SQLAlchemy
-- Alembic
-- MySQL
-- Pydantic
-- JWT Authentication
-- Pytest
-- HTTPX
+The `User.notes` and `Tag.notes` SQLAlchemy relationships can load deleted notes because relationship loading does not automatically apply the active-note filter.
 
-## 3. Database Changes
+The normal note list, get and update operations use service-layer queries that filter with `deleted_at IS NULL`. The current note API routes do not return notes through serialized `User.notes` or `Tag.notes` relationships.
 
-The `notes` table includes a nullable `deleted_at` column.
-
-An index is created on this column to support filtering notes by deletion status.
-
-The Alembic migration supports both upgrade and downgrade operations.
+If future API endpoints expose these relationships, they must also apply the active-note filter to avoid showing trashed notes.
 
 ## 4. API Endpoints
 
-All note endpoints require JWT authentication.
-
-| Method | Endpoint | Description |
+| Method | Endpoint | Purpose |
 |---|---|---|
 | GET | `/notes` | List active notes |
 | POST | `/notes` | Create a note |
@@ -45,29 +37,19 @@ All note endpoints require JWT authentication.
 | PATCH | `/notes/{id}` | Update an active note |
 | DELETE | `/notes/{id}` | Move a note to Trash |
 | GET | `/notes/trash` | List trashed notes |
-| POST | `/notes/{id}/restore` | Restore a trashed note |
+| POST | `/notes/{id}/restore` | Restore a note |
 | DELETE | `/notes/{id}/permanent` | Permanently delete a trashed note |
-| DELETE | `/notes/trash` | Permanently delete all trashed notes |
+| DELETE | `/notes/trash` | Empty the user's Trash |
 
-## 5. HTTP Status Codes
+## 5. Status Codes
 
-- `200 OK` – Request successful.
-- `201 Created` – Note created successfully.
-- `204 No Content` – Delete operation successful.
-- `404 Not Found` – Note not found or not accessible to the user.
-- `409 Conflict` – Operation is not allowed for the note's current status.
+- `200 OK`: Successful retrieval, update or restore.
+- `201 Created`: Note created.
+- `204 No Content`: Delete operation successful.
+- `404 Not Found`: Note does not exist, is not owned by the user, or is unavailable in the requested operation.
+- `409 Conflict`: Restore or permanent deletion is not allowed for the note's current status.
 
-## 6. Soft Delete Behaviour
-
-- Normal note listing displays only active notes.
-- Trashed notes cannot be viewed or updated through normal note endpoints.
-- Deleted notes remain in the database until permanently deleted.
-- Restoring a note sets `deleted_at` to `NULL`.
-- Users can access only their own notes.
-- Permanent deletion is allowed only for notes already in Trash.
-- Empty Trash permanently deletes only the authenticated user's trashed notes. Active notes remain unaffected.
-
-## 7. Database Migration
+## 6. Migration
 
 Apply the migration:
 
@@ -81,64 +63,22 @@ Check the current migration:
 uv run alembic current
 ```
 
-Roll back the latest migration when required:
+The migration adds the nullable `deleted_at` column and its index. Downgrading removes both.
 
-```bash
-uv run alembic downgrade -1
-```
+## 7. Automated Tests
 
-Note: Downgrading removes the `deleted_at` column and its index.
+The automated tests use Pytest and HTTPX with a separate MySQL database named `notes_test`. They cover soft deletion, Trash listing, restoration, permanent deletion, ownership checks, status codes and active-note filtering.
 
-## 8. Automated Testing
-
-The project uses Pytest and HTTPX for automated API testing.
-
-Run the test suite:
+Run the tests:
 
 ```bash
 python -m pytest -v
 ```
 
-The tests cover:
-
-1. Moving a note to Trash.
-2. Preventing repeated soft deletion.
-3. Restoring a trashed note.
-4. Preventing restoration of an active note.
-5. Preventing permanent deletion of an active note.
-6. Permanently deleting a trashed note.
-7. User isolation.
-8. Emptying Trash without deleting active notes.
-9. Preventing updates to trashed notes.
-
-The tests use a separate MySQL database named `notes_test`.
-
-Make sure this database exists and the configured MySQL user has permission to access it.
-
-## 9. Running the Application
-
-Start the development server:
+## 8. Run the Application
 
 ```bash
 uv run uvicorn app.main:app --reload
 ```
 
-Application URL:
-
-`http://127.0.0.1:8000`
-
-Swagger UI:
-
-`http://127.0.0.1:8000/docs`
-
-Register and log in to obtain a JWT token before accessing protected note endpoints.
-
-## 10. Deliverables
-
-- Updated Note model.
-- Alembic migration.
-- Note service-layer implementation.
-- Updated FastAPI routes.
-- Trash response schema.
-- Automated test cases.
-- README documentation.
+Open Swagger UI at `http://127.0.0.1:8000/docs` to explore and test the API.
